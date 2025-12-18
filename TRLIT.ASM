@@ -3,7 +3,7 @@
 ; This program is errorfree for compiling by A86 v4.02 assembler |
 ;=================================================================
 
-MK:	jmp	Init	; Jump over data and resident code
+MK:	jmp	Init	; Jump to initializing module
 
 ; Data must be in code segment so it won't be thrown away with Install code.
 
@@ -12,7 +12,7 @@ False	EQU	0FFh	; 11111111b
 
 scan	DB	?	; Scancode. DO NOT change, insted of [à] and [ð] keys
 sngl	DB	?	; like var sngl: Boolean; in Pascal
-c_lock	DB	?	; CL_Shift result
+c_lock	DB	?	; [Caps Lock] status in Convert1
 
 ;;k	DB	?	; [MK]
 ;;kk	DB	?	; [MK+1]
@@ -25,74 +25,6 @@ UpCase:
 	ja	UpEx
 	and	al,11011111b
   UpEx: ret
-
-Modes:			; Gluchnopoperechnaja function ;))
-	mov	ah,11h
-	int	16h
-	jz	@en2	; proverjaet na nalichie simvola v byffere
-	cmp	al,0Dh	; propuskaet klavishu [Enter]
-	je	@md1
-
-	cmp	ah,51h	; Gluchnopoperechnie klavishi ;))
-	ja	@md2
-	cmp	ah,4Ah	;
-	je	@md2	; Mozhno proverjat' po chetnosti,
-	cmp	ah,4Ch	; no effektivnost' i optimizacija
-	je	@md2	; tezhe :(
-	cmp	ah,4Eh	;
-	je	@md2	;
-  @md3:	cmp	ah,46h
-	ja	@en1
-
-  @md2:	cmp	al,08
-	jne	@md0
-	cmp	sngl,True
-	je	@md0
-	call	ReadKey
-  @en1:	mov	sngl,True
-  @en2:	mov	al,False
-	ret
-  @md0:	cmp	al,20h	; nizhnjaja granica (#32)
-	jb	@en2
-	cmp	al,7Fh	; verhnjaja granica (#127)
-	ja	@en2
-  @md1: mov	ah,12h
-	int	16h
-	test	ax,10h	; proverjaet statys [Scroll Lock] klavishi
-	jz	@en1
-	xor	al,al	; MOV AL,True =>> 0
-	ret
-
-;===============================================
-;		Double keys
-;===============================================
-DKeys	DB	'SJZCY'		; 5 double keys
-;===============================================
-Find:				; Returns the value into sngl variable
-	push	bx
-	lea	bx,DKeys+5	; na 1 bol'she tak-kak DEC BX v nachale
-	call	UpCase
-   F1E:	dec	bx
-	cmp	al,[bx]		; poisk v DKeys
-	jne	F2E
-	mov	sngl,False
-	pop	bx		; ravnosil'no JMP F3E no tak na 1 clock bistree
-	ret			; i na 1 byte koroche
-   F2E:	cmp	bx,OFFSET DKeys
-	jne	F1E
-	mov	sngl,True
-   F3E:	pop	bx
-	ret
-;-----------------------------------------------
-
-CL_Shift:		; This function returns the value into c_lock variable
-	push	ax
-	mov	ah,12h
-	int	16h
-	and	al,40h		; proverjaet [Caps Lock] statys
-	mov	c_lock,al
-	pop	ax
-	ret
 
 ;====================================================================
 Convert2:
@@ -182,14 +114,24 @@ ReadKey:			; Read Key from the buffer
 	ret			; AL contanes ASCII
 
 ;=================================================================
-;			Russian chars table
+;		Russian chars table and double keys
 ;=================================================================
 E2RTab	DB	' ¡æ¤¥ä£',0,'¨©ª«¬­®¯ëàáâã¢éå©§'	; lower case chars
+DKeys	DB	'SJZCY'					; 5 double keys
 
 Convert1:
 	mov	al,[MK]		; AL:=k
-	call	Find		; Try to find double keys
-	mov	al,[MK]		; vosstanavlivaet AL:=k
+	lea	bx,DKeys+5	; na 1 bol'she tak-kak DEC BX v nachale
+	call	UpCase
+   F1E:	dec	bx
+	cmp	al,[bx]		; poisk v DKeys
+	jne	F2E
+	mov	sngl,al		; vse chto ne 0 =>> False
+	jmp	short	F3E
+   F2E:	cmp	bx,OFFSET DKeys
+	jne	F1E
+	mov	sngl,True
+   F3E:	mov	al,[MK]		; vosstanavlivaet AL:=k
 
 	cmp     al,'a'		; Nizhnjaja granica
 	jb	C1E		; lower case
@@ -212,10 +154,10 @@ IF E	mov	scan,0		; scan:=0 if [r] pressed
 	ja	C2E
 	sub	al,'A'		; 80h,81h... =>> 00,01,...
 	call	C0E
-	cmp	al,'¯'
-IF BE	sub	al,20h		; Upper case converting
-	cmp	al,'¯'
-IF A	sub	al,50h		; ----||----
+	cmp	al,0B0h
+	jb	CSE
+	sub	al,30h		; Upper case converting
+   CSE:	sub	al,20h		; ----||----
 	jmp	short	C3E
 
    C2E:	cmp	al,'\'
@@ -233,12 +175,18 @@ IF E	mov	al,'š'
 	cmp	al,80h
 	jb	C3E
 
-	call	CL_Shift
-	cmp	c_lock,True	; Vse chto ne 0 =>> False	;))
+	push	ax
+	mov	ah,12h
+	int	16h
+	and	al,40h		; proverjaet [Caps Lock] statys
+	mov	c_lock,al
+	pop	ax
+	cmp	c_lock,True	; Vse chto ne 0 =>> False ;))
 	je	C3E
 	cmp	al,0AFh		; tochka razriva
-IF A	sub	al,50h
-IF B	add	al,50h
+	ja	CCE
+	add	al,0A0h		; logichno, isn't it? ;))
+   CCE:	sub	al,050h
 
    C3E:	cmp	al,0
 	je	C4E
@@ -268,9 +216,40 @@ NewInt09:
 	push	cs		;
 	pop	ds		; DATE segment := CODE segment
 
-	call	Modes
-	cmp	al,True
-	jne	C4E		; To end of INT 09h
+	mov	ah,11h
+	int	16h
+	jz	@en2	; proverjaet na nalichie simvola v byffere
+	cmp	al,0Dh	; propuskaet klavishu [Enter]
+	je	@md1
+
+	cmp	ah,51h	; Gluchnopoperechnie klavishi ;))
+	ja	@md2
+	cmp	ah,4Ah	;
+	je	@md2	; Mozhno proverjat' po chetnosti,
+	cmp	ah,4Ch	; no effektivnost' i optimizacija
+	je	@md2	; tezhe :(
+	cmp	ah,4Eh	;
+	je	@md2	;
+  @md3:	cmp	ah,46h
+	ja	@en1
+
+  @md2:	cmp	al,08
+	jne	@md0
+	cmp	sngl,True
+	je	@md0
+	call	ReadKey
+  @en1:	mov	sngl,True
+  @en2:	jmp	short	C4E
+
+  @md0:	cmp	al,20h	; nizhnjaja granica (#32)
+	jb	@en2
+	cmp	al,7Fh	; verhnjaja granica (#127)
+	ja	@en2
+  @md1: mov	ah,12h
+	int	16h
+	test	ax,10h	; proverjaet statys [Scroll Lock] klavishi
+	jz	@en1
+	
 	cmp	sngl,True
 	je	@then
 
@@ -298,7 +277,7 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00D2h	; Installed version
+	mov	ax,00D3h	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -316,11 +295,43 @@ NewInt16:
 ;==============================================================
 ; All data and code beyond this line will not been resident !!
 ;==============================================================
+Granica:		; tochka razriva TSR i vsego ostal'nogo
+
+@Scan:
+	mov	al,[bx]
+	call	UpCase
+	cmp	al,20h
+	jne	S1E
+	inc	bl
+	cmp	bl,[0080h]
+	jne	@Scan
+  S1E:	ret
+
+@Betah:			; DO NOT separite this one with @AErr by anything !!
+	inc	bl
+	call	@Scan
+	cmp	al,0Dh
+IF E	ret
+;;	pop	ax		; hren s nim so steckom
+;;	pop	ax		; on vseravno visvobozhdaetsja  ;))
+
+@AErr:
+	mov	cx,0026h
+	lea	dx,AErr
+	call	@Disp
+	mov	al,04		; ERRORLEVEL=04 ( Wrong argument(s) )
+	jmp	Terminate	; not istalled wrong arguments detected
+
+@PrmUQ:
+	call	@Betah
+	mov	[MK+3],al	; vse chto ne 0 - False ;))
+	jmp	short	@PU1
+
 Init:
 	mov	bx,0081h	; parameters string begining offset
 	call	@Scan
 	cmp	al,0D
-IF E	jmp	Detect
+	je	DDT
 	cmp	al,'/'
 	jne	@AErr
 	inc	bl
@@ -335,22 +346,7 @@ IF E	jmp	Detect
 	jne	@AErr
 	call	@Betah
 	mov	[MK+3],al	; vse chto ne 0 - False ;))
-	jmp	Detect
-
-@Betah:			; DO NOT separite this one with @AErr by anything !!
-	inc	bl
-	call	@Scan
-	cmp	al,0Dh
-IF E	ret
-;;	pop	ax		; hren s nim so steckom
-;;	pop	ax		; on vseravno visvobozhdaetsja  ;))
-
-@AErr:
-	mov	cx,0026h
-	lea	dx,AErr
-	call	@Disp
-        mov     al,04           ; ERRORLEVEL=04 ( Wrong argument(s) )
-        jmp     Terminate       ; not istalled wrong arguments detected
+   DDT:	jmp	short	Detect
 
 ;===========================================
 ;		Help screen
@@ -360,23 +356,8 @@ IF E	ret
 	mov	cx,00F4h
 	lea	dx,Help
 	call	@Disp
-        xor     al,al           ; ERRORLEVEL=00	( All right )
-        jmp     Terminate       ; not installed help request
-
-@Scan:
-	mov	al,[bx]
-	call	UpCase
-	cmp	al,20h
-	jne	S1E
-	inc	bl
-	cmp	bl,[0080h]
-	jne	@Scan
-  S1E:	ret
-
-@PrmUQ:
-	call	@Betah
-	mov	[MK+3],al	; vse chto ne 0 - False ;))
-	jmp	short	@PU1
+	xor	al,al		; ERRORLEVEL=00	( All right )
+	jmp	short	Terminate	; not installed help request
 
    A2E:			; Obrivok ot Init module
 	inc	bl
@@ -442,7 +423,7 @@ Detect:
 	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
 				;   alredy installed )
 Terminate:
-	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
+	mov	ah,4Ch		; Terminates installation with ERRORLEVEL=AL
 	int	21h
 
 @UErr1:
@@ -508,7 +489,7 @@ Install:
 	;==============================================
 	;	Terminate but stay resident
 	;==============================================
-	lea     dx,Init		; DX = bytes in resident section
+	lea     dx,Granica	; DX = bytes in resident section
 	mov	cl,4		; Calculates resident blok size
 	shr	dx,cl		;	in paragrafs
 	inc	dx		;  1 paragraf = 16 bytes
@@ -563,7 +544,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.10 freeware installed successful',0D,0A
+	DB	'TrLit version 2.11 freeware installed successful',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
 
