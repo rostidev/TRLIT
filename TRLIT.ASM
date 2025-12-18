@@ -216,6 +216,13 @@ OldInt09	DD	?	; CALL FAR OldInt09 calling at first
 	push	cs		;
 	pop	ds		; DATE segment := CODE segment
 
+	mov	ah,12h
+	int	16h
+	test	al,10h		; proverjaet statys [Scroll Lock] klavishi
+	jz	@en1
+	and	al,40h		; proverjaet statys [Caps Lock] klavishi
+	mov	[100h-MK+2],al	; c_lock
+	
 	mov	ah,11h
 	int	16h
 	jz	C4E		; proverjaet na nalichie simvola v byffere
@@ -238,7 +245,7 @@ OldInt09	DD	?	; CALL FAR OldInt09 calling at first
   @md2:	cmp	al,08
 	jne	@md0
 	cmp	[sngl-MK],True
-	je	@md0
+	je	C4E
 	call	ReadKey
   @en1:	mov	[sngl-MK],True
 	jmp	short	C4E
@@ -247,14 +254,7 @@ OldInt09	DD	?	; CALL FAR OldInt09 calling at first
 	jb	C4E
 	cmp	al,7Fh		; verhnjaja granica (#127)
 	ja	C4E
-  @md1: mov	ah,12h
-	int	16h
-	test	al,10h		; proverjaet statys [Scroll Lock] klavishi
-	jz	@en1
-	and	al,40h		; proverjaet statys [Caps Lock] klavishi
-	mov	[100h-MK+2],al
-	
-	cmp	[sngl-MK],True
+  @md1:	cmp	[sngl-MK],True
 	je	@then
 
 	call	Convert2
@@ -276,7 +276,7 @@ NewInt16:		; NOT fully compateable with versions befor 2.30
 	jne	@norm
 	or	cl,cl		; Installation check function
 	jnz	@one
-	mov	ax,00E8h	; Installed version
+	mov	ax,00E9h	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -311,7 +311,7 @@ Granica:		; tochka razriva TSR i vsego ostal'nogo
 	inc	bl
 	call	@Scan
 	cmp	al,0Dh
-IF E	ret
+	je	S1E	; insted of IF E  ret
 
 @AErr:
 	lea	dx,AErr
@@ -404,7 +404,7 @@ Init:
 	lea     dx,USucc
 	call    @Disp
 	xor     al,al		; ERRORLEVEL=00 ( All right )
-	jmp	short     Terminate
+	jmp	short	Terminate
 
 Detect:
 	xor	cl,cl		; like MOV CL,0 but faster
@@ -547,7 +547,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A,'$'
 
 ISucMes:
-	DB	'TrLit version 2.32 freeware installed successful.',0D,0A
+	DB	'TrLit version 2.33 freeware installed successful.',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key.',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998.',0D,0A,'$'
 
