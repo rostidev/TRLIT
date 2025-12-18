@@ -18,12 +18,6 @@ c_lock	DB	?	; CL_Shift result
 ;;kk	DB	?	; [MK+1]
 ;;ks	DB	?	; [MK+2]
 
-;=================================================================
-;	   Old 09h/16h interrupt vectors saves here.
-;=================================================================
-OldInt09	DD	?	; Address of original INT 09h
-OldInt16	DD	?	; Address of original INT 16h
-
 UpCase:
 	cmp	al,61h
 	jb	UpEx
@@ -32,41 +26,48 @@ UpCase:
 	and	al,11011111b
   UpEx: ret
 
-Mode1:			; This rutine returns the value in AL register
+Modes:			; Gluchnopoperechnaja function ;))
 	mov	ah,11h
 	int	16h
-	jz	@en1	; proverjaet na nalichie simvola v byfere
+	jz	@en2	; proverjaet na nalichie simvola v byffere
 	cmp	al,0Dh	; propuskaet klavishu [Enter]
-	je	@rt1
-	cmp	al,20h	; nizhnjaja granica (#32)
-	jb	@en1
-	cmp	al,7Fh	; verhnjaja granica (#127)
+	je	@md1
+
+	cmp	ah,51h	; Gluchnopoperechnie klavishi ;))
+	ja	@md2
+	cmp	ah,4Ah	;
+	je	@md2	; Mozhno proverjat' po chetnosti,
+	cmp	ah,4Ch	; no effektivnost' i optimizacija
+	je	@md2	; tezhe :(
+	cmp	ah,4Eh	;
+	je	@md2	;
+  @md3:	cmp	ah,46h
 	ja	@en1
-  @rt1: mov	ah,12h
+
+  @md2:	cmp	al,08
+	jne	@md0
+	cmp	sngl,True
+	je	@md0
+	call	ReadKey
+  @en1:	mov	sngl,True
+  @en2:	mov	al,False
+	ret
+  @md0:	cmp	al,20h	; nizhnjaja granica (#32)
+	jb	@en2
+	cmp	al,7Fh	; verhnjaja granica (#127)
+	ja	@en2
+  @md1: mov	ah,12h
 	int	16h
 	test	ax,10h	; proverjaet statys [Scroll Lock] klavishi
 	jz	@en1
 	xor	al,al	; MOV AL,True =>> 0
 	ret
-  @en1:	mov	al,False
-	ret
-
-Mode2:			; This function returns the value into sngl variable
-	mov	ah,11h
-	int	16h
-	jz	@ex2	; proverjaet na nalichie simvola v byfere
-	mov	ah,12h
-	int	16h
-	test	ax,10h	; proverjaet (rev.) statys [Scroll Lock] klavishi
-	jnz	@ex2
-	mov	sngl,True
-  @ex2: ret
 
 ;===============================================
 ;		Double keys
 ;===============================================
 DKeys	DB	'SJZCY'		; 5 double keys
-;-----------------------------------------------
+;===============================================
 Find:				; Returns the value into sngl variable
 	push	bx
 	lea	bx,DKeys+5	; na 1 bol'she tak-kak DEC BX v nachale
@@ -88,22 +89,18 @@ CL_Shift:		; This function returns the value into c_lock variable
 	push	ax
 	mov	ah,12h
 	int	16h
-	test	al,40h		; proverjaet [Caps Lock]
-	jz	@er3
-	mov	c_lock,True
-	pop	ax		; esli sdelat' JMP @ex3 code bydet na 1 byte
-	ret			; bol'she i na 1 clock dol'she
-  @er3: mov	c_lock,False
-  @ex3: pop	ax
+	and	al,40h		; proverjaet [Caps Lock] statys
+	mov	c_lock,al
+	pop	ax
 	ret
 
 ;====================================================================
 Convert2:
-	mov	sngl,True	; sngl:=True
 	call	ReadKey
 	mov	[MK+2],al	; ks:=ReadKey
 	call	UpCase		; AL:=UpCase(ks)
-	xor	cl,cl		; like MOV CL,0 but it's faster
+	xor	cl,cl		; esli 0 =>> priznak NOT sngl
+	mov	sngl,cl		; sngl:=True
 
 	cmp	al,'H'
 	je	K1E
@@ -128,7 +125,7 @@ IF E	mov	cl,'†'
 IF E	mov	cl,'ç'
 	cmp	al,'C'
 IF E	mov	cl,'—'
-	jmp	K0E
+	jmp	short	K0E
 
    K2E:	mov	al,[MK]
 	cmp	al,'j'
@@ -139,7 +136,7 @@ IF E	mov	cl,'Ÿ'
 IF E	mov	cl,'ï'
 	cmp	al,'Y'
 IF E	mov	cl,'Ÿ'
-	jmp	K0E
+	jmp	short	K0E
 
    K3E:	mov	al,[MK]
 	cmp	al,'y'
@@ -152,7 +149,7 @@ IF E	mov	cl,'ñ'
 IF E	mov	cl,'ð'
 	cmp	cl,'ð'
 IF E	mov	scan,0
-	jmp	K0E
+	jmp	short	K0E
 
    K4E:	mov	al,[MK]
 	cmp	al,'y'
@@ -203,7 +200,7 @@ Convert1:
 IF E	mov	scan,0		; scan:=0 if [r] pressed
 	sub	al,'a'		; 61h,62h... =>> 00,01,...
 	call	C0E
-	jmp	C3E
+	jmp	short	C3E
 
    C0E:	lea	bx,E2RTab
 	xlat
@@ -219,7 +216,7 @@ IF E	mov	scan,0		; scan:=0 if [r] pressed
 IF BE	sub	al,20h		; Upper case converting
 	cmp	al,'¯'
 IF A	sub	al,50h		; ----||----
-	jmp	C3E
+	jmp	short	C3E
 
    C2E:	cmp	al,'\'
 IF E	mov	al,'í'
@@ -237,8 +234,8 @@ IF E	mov	al,'š'
 	jb	C3E
 
 	call	CL_Shift
-	cmp	c_lock,True
-	jne	C3E
+	cmp	c_lock,True	; Vse chto ne 0 =>> False	;))
+	je	C3E
 	cmp	al,0AFh		; tochka razriva
 IF A	sub	al,50h
 IF B	add	al,50h
@@ -262,8 +259,8 @@ IF B	add	al,50h
 NewInt09:
 	push	ds		; saves preinterrupt DATE segment
 	push	ax		;
-	push	bx		; DO NOT any other registeres within INT 09h
-	push	cx		;
+	push	bx		; DO NOT use any other registeres
+	push	cx		;	within INT 09h !!
 
 	pushf			; DO NOT popf this one
 	call	far cs:OldInt09	; Old INT 09h calling at first
@@ -271,9 +268,7 @@ NewInt09:
 	push	cs		;
 	pop	ds		; DATE segment := CODE segment
 
-	call	Mode2		; Returns the value into sngl variable
-
-	call	Mode1
+	call	Modes
 	cmp	al,True
 	jne	C4E		; To end of INT 09h
 	cmp	sngl,True
@@ -282,15 +277,20 @@ NewInt09:
 	call	Convert2
 	cmp	sngl,True
 	je	C4E		; To end of INT 09h
-	jmp	Convert1	; if not sngl then Convert1
+	jmp	Convert1	; If not sngl then Convert1 and goto the
+				;	end of INT 09h
 
  @then:	call	ReadKey		; Reads the key from the buffer
 	mov	[MK],al		; like k:=ReadKey
 	jmp	Convert1	; Converts them and wrote into the buffer
 				; INT 09h ends within Convert1 !!
-;------------------------------------------------------------------------
 
-;------------------------------------------------------------------------
+;=================================================================
+;	   Old 09h/16h interrupt vectors saves here.
+;=================================================================
+OldInt09	DD	?	; Address of original INT 09h
+OldInt16	DD	?	; Address of original INT 16h
+;=================================================================
 NewInt16:
 	cmp	ax,'Tr'
 	jne	@norm
@@ -298,7 +298,7 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00CCh	; Installed version
+	mov	ax,00D2h	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -322,27 +322,46 @@ Init:
 	cmp	al,0D
 IF E	jmp	Detect
 	cmp	al,'/'
-IF NE	jmp	@AErr
+	jne	@AErr
 	inc	bl
 	call	@Scan
 	cmp	al,'?'
-IF E	jmp	@Help
+	je	@Help
 	cmp	al,'H'
-IF E	jmp	@Help
+	je	@Help
 	cmp	al,'U'
 	je	A2E
 	cmp	al,'Q'
-IF NE	jmp	@AErr
+	jne	@AErr
 	call	@Betah
 	mov	[MK+3],al	; vse chto ne 0 - False ;))
 	jmp	Detect
 
-   A2E:	inc	bl
+@Betah:			; DO NOT separite this one with @AErr by anything !!
+	inc	bl
 	call	@Scan
-	cmp	al,'Q'
-IF E	jmp	@PrmUQ
-	dec	bl		; @Betah will INC it later ;))
-	jmp	@PrmU
+	cmp	al,0Dh
+IF E	ret
+;;	pop	ax		; hren s nim so steckom
+;;	pop	ax		; on vseravno visvobozhdaetsja  ;))
+
+@AErr:
+	mov	cx,0026h
+	lea	dx,AErr
+	call	@Disp
+        mov     al,04           ; ERRORLEVEL=04 ( Wrong argument(s) )
+        jmp     Terminate       ; not istalled wrong arguments detected
+
+;===========================================
+;		Help screen
+;===========================================
+@Help:
+	call	@Betah
+	mov	cx,00F4h
+	lea	dx,Help
+	call	@Disp
+        xor     al,al           ; ERRORLEVEL=00	( All right )
+        jmp     Terminate       ; not installed help request
 
 @Scan:
 	mov	al,[bx]
@@ -354,19 +373,17 @@ IF E	jmp	@PrmUQ
 	jne	@Scan
   S1E:	ret
 
-@Betah:
-	inc	bl
-	call	@Scan
-	cmp	al,0Dh
-IF E	ret
-	pop	ax
-	pop	ax
-	jmp	@AErr
-
 @PrmUQ:
 	call	@Betah
 	mov	[MK+3],al	; vse chto ne 0 - False ;))
-	jmp	@PU1
+	jmp	short	@PU1
+
+   A2E:			; Obrivok ot Init module
+	inc	bl
+	call	@Scan
+	cmp	al,'Q'
+	je	@PrmUQ
+	dec	bl		; @Betah will INC it later ;))
 
 @PrmU:
 	call	@Betah
@@ -411,49 +428,36 @@ IF E	ret
 	lea     dx,USucc
 	call    @Disp
 	xor     al,al		; ERRORLEVEL=00 ( All right )
-	jmp     Terminate
-
-@UErr1:
-	mov	cx,0016h
-	lea	dx,UErr1
-	call	@Disp
-	mov	al,02		; ERRORLEVEL=02 ( TrLit not detected )
-	jmp	Terminate
-
-@UErr2:
-	mov	cx,0031h
-	lea	dx,UErr2
-	call	@Disp
-	mov	al,03		; ERRORLEVE=03 ( INT 09h/16h hooked after me )
-	jmp	Terminate
-
-;===========================================
-;		Help screen
-;===========================================
-@Help:
-	call	@Betah
-	mov	cx,00F4h
-	lea	dx,Help
-	call	@Disp
-        xor     al,al           ; ERRORLEVEL=00	( All right )
-        jmp     Terminate       ; not installed help request
-
-;==========================================
-;	  Wrong arguments message
-;==========================================
-@AErr:
-	mov	cx,0026h
-	lea	dx,AErr
-	call	@Disp
-        mov     al,04           ; ERRORLEVEL=04 ( Wrong argument(s) )
-        jmp     Terminate       ; not istalled wrong arguments detected
+	jmp	short     Terminate
 
 Detect:
 	xor	cx,cx		; like MOV CX,0 but faster
 	call	TrAPI
 	cmp	dx,1234h	; TrLit installed?
 	jne	Install		; No, let's do it
-	jmp	IError		; Yes, installation error
+	call	Bin2Dex		; Yes, installation error
+	mov	cx,003Fh	; IErrMes length
+	lea	dx,IErrMes
+	call	@Disp
+	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
+				;   alredy installed )
+Terminate:
+	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
+	int	21h
+
+@UErr1:
+	mov	cx,0016h
+	lea	dx,UErr1
+	call	@Disp
+	mov	al,02		; ERRORLEVEL=02 ( TrLit not detected )
+	jmp	short	Terminate
+
+@UErr2:
+	mov	cx,0031h
+	lea	dx,UErr2
+	call	@Disp
+	mov	al,03		; ERRORLEVE=03 ( INT 09h/16h hooked after me )
+	jmp	short	Terminate
 
 TrAPI:
 	mov	ax,'Tr'
@@ -484,7 +488,12 @@ Install:
 	mov     ax,2516h	; Request function 25h
 	int     21h		; Set vector with address of NewHandler
 
-	call	ISuccess	; Installation success message
+	;==============================================
+	; Displaes successful installation message
+	;==============================================
+	mov	cx,0092h	; ISucMes length number
+	lea	dx,ISucMes
+	call	@Disp
 
 	;==============================================
 	;	Free environment location of memory
@@ -506,12 +515,6 @@ Install:
 	mov	ax,3100h	; Terminate but Stay Resident
 	int	21h		;   by DOS 31h function
 
-ISuccess:			; Displaes successfull installetion message
-	mov	cx,0092h	; ISucMes length number
-	lea	dx,ISucMes
-	call	@Disp
-	ret
-
 ;==================================================
 ; Converts Binary to Deximary of version expration
 ;==================================================
@@ -530,7 +533,7 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	cmp	si,[MK]
 	jne	C20
 	dec	si		; propyskaet tochky
-	jmp	C20
+	jmp	short	C20
    C30: or	al,'0'		; Zapisat' poslednee chastnoe
 	mov	[si],al
 	ret
@@ -543,20 +546,9 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	int	21h
   D1E:	ret
 
-IError:				; Displaes error message and terminates
-	call	Bin2Dex
-	mov	cx,003Fh	; IErrMes length
-	lea	dx,IErrMes
-	call	@Disp
-	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
-				;   alredy installed )
-Terminate:
-	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
-	int	21h
-
-;=======================================
-;    Date used by init module only
-;=======================================
+;============================================================
+;  Date used by init module only... from now not so only ;))
+;============================================================
 ;;PDVer	DW	?	; [MK]
 ;;Disp	DB	?	; [MK+3] =>> Boolean display mode flag
 
@@ -571,7 +563,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.04 freeware installed successful',0D,0A
+	DB	'TrLit version 2.10 freeware installed successful',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
 
