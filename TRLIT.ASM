@@ -58,7 +58,8 @@ IF E	mov	cl,'†'
 	cmp	al,'c'
 IF E	mov	cl,'ç'
 	cmp	al,'C'
-IF E	mov	cl,'—'
+	jne	K0E
+	mov	cl,'—'
 	jmp	short	K0E
 
    K2E:	cmp	al,'j'
@@ -68,7 +69,8 @@ IF E	mov	cl,'Ÿ'
 	cmp	al,'y'
 IF E	mov	cl,'ï'
 	cmp	al,'Y'
-IF E	mov	cl,'Ÿ'
+	jne	K0E
+	mov	cl,'Ÿ'
 	jmp	short	K0E
 
    K3E:	cmp	al,'y'
@@ -80,7 +82,8 @@ IF E	mov	cl,'ñ'
 	cmp	al,'J'
 IF E	mov	cl,'ð'
 	cmp	cl,'ð'
-IF E	mov	[scan-MK],0
+	jne	K0E
+	mov	[scan-MK],0
 	jmp	short	K0E
 
    K4E:	cmp	al,'y'
@@ -90,7 +93,8 @@ IF E	mov	cl,'ž'
 	cmp	al,'j'
 IF E	mov	cl,'î'
 	cmp	al,'J'
-IF E	mov	cl,'ž'
+	jne	K0E
+	mov	cl,'ž'
 
    K0E: cmp	cl,0
 	jne	OutKey
@@ -115,18 +119,18 @@ ReadKey:			; Read Key from the buffer
 ;		Russian chars table and double keys
 ;=================================================================
 E2RTab	DB	' ¡æ¤¥ä£',0,'¨©ª«¬­®¯ëàáâã¢éå©§'	; lower case chars
-DKeys	DB	'SJZCY'					; 5 double keys
+DKeys	DB	'SJCYZ'					; 5 double keys
 
 Convert1:
 	mov	al,[100h-MK]	; AL:=k
 	call	UpCase
-	lea	bx,DKeys+5-MK	; na 1 bol'she tak-kak DEC BX v nachale
-   F1E:	dec	bx
-	cmp	al,[bx]		; poisk v DKeys
+	lea	bx,DKeys-MK
+   F1E:	cmp	al,[bx]		; poisk v DKeys
 	jne	F2E
 	mov	[sngl-MK],al	; vse chto ne 0 =>> False
 	jmp	short	F3E
-   F2E:	cmp	bx,OFFSET DKeys-MK
+   F2E:	inc	bx		; sledyuschij element
+	cmp	bx,OFFSET DKeys+5-MK	; vishli za granicy ili net?
 	jne	F1E
 	mov	[sngl-MK],True
    F3E:	mov	al,[100h-MK]	; vosstanavlivaet AL:=k
@@ -199,7 +203,7 @@ IF E	mov	al,'š'
 NewInt09:
 	push	ds		; saves preinterrupt DATE segment
 	push	ax		;
-	push	bx		; DO NOT use any other registeres
+	push	bx		; DO NOT use any other registers
 	push	cx		;	within INT 09h !!
 
 	pushf			; DO NOT popf this one
@@ -264,24 +268,24 @@ NewInt09:
 OldInt09	DD	?	; Address of original INT 09h
 OldInt16	DD	?	; Address of original INT 16h
 ;=================================================================
-NewInt16:
+NewInt16:			; NOT fully comateable for versions befor 2.30
 	cmp	ax,'Tr'
 	jne	@norm
 	cmp	bx,'Lt'
 	jne	@norm
-	cmp	cx,0		; Installation check function
+	cmp	cl,0		; Installation check function
 	jne	@one
-	mov	ax,00DDh	; Installed version
+	mov	ax,00E6h	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
-  @one: cmp     cx,1            ; Old INT 09h vector function
+  @one: cmp     cl,1            ; Old INT 09h vector function
 	jne	@two
-	les	bx,cs:WORD PTR OldInt09-MK	; ES:BX =>> Old INT 09h vector return
+	les	bx,cs:WORD PTR OldInt09-MK	; ES:BX =>> Old INT 09h vector
 	iret
-  @two: cmp	cx,2		; Old INT 16h vector function
+  @two: cmp	cl,2		; Old INT 16h vector function
 	jne	@norm
-	les	bx,cs:WORD PTR OldInt16-MK	; ES:BX =>> Old INT 16H vector return
+	les	bx,cs:WORD PTR OldInt16-MK	; ES:BX =>> Old INT 16H vector
 	iret
  @norm:	jmp	far cs:[OldInt16-MK]
 ;==============================================================
@@ -299,7 +303,7 @@ Granica:		; tochka razriva TSR i vsego ostal'nogo
 	inc	bl
 	cmp	bl,[0080h]
 	jne	@Scan
-  S1E:	ret
+   S1E:	ret
 
 @Betah:			; DO NOT separite this one with @AErr by anything !!
 	inc	bl
@@ -312,7 +316,7 @@ IF E	ret
 	lea	dx,AErr
 	call	@Disp
 	mov	al,04		; ERRORLEVEL=04 ( Wrong argument(s) )
-	jmp	Terminate	; not istalled wrong arguments detected
+	jmp	short	@Term	; not istalled wrong arguments detected
 
 @PrmUQ:
 	call	@Betah
@@ -349,7 +353,7 @@ Init:
 	lea	dx,Help
 	call	@Disp
 	xor	al,al			; ERRORLEVEL=00	( All right )
-	jmp	short	Terminate	; not installed help request
+ @Term:	jmp	short	Terminate	; not installed help request
 
    A2E:			; Obrivok ot Init module
 	inc	bl
@@ -361,7 +365,7 @@ Init:
 @PrmU:
 	call	@Betah
 
-  @PU1:	xor	cx,cx
+  @PU1:	xor	cl,cl
 	call	TrAPI
 	push	cx		; Code segment of installed TSR TrLit
 	cmp	dx,1234h
@@ -379,13 +383,13 @@ Init:
 	jne	@UErr2
 
 	push	ds
-	mov	cx,01
+	mov	cl,01
 	call	TrAPI
 	mov	dx,bx
 	mov	ds,es
 	mov     ax,2509h	; Set INT 09h old vector
 	int     21h
-	mov	cx,02
+	mov	cl,02
 	call	TrAPI
 	mov	dx,bx
 	mov	ds,es
@@ -404,7 +408,7 @@ Init:
 	jmp	short     Terminate
 
 Detect:
-	xor	cx,cx		; like MOV CX,0 but faster
+	xor	cl,cl		; like MOV CL,0 but faster
 	call	TrAPI
 	cmp	dx,1234h	; TrLit installed?
 	jne	Install		; No, let's do it
@@ -440,7 +444,7 @@ TrAPI:
 
 Install:
 	;==============================================
-	; Displaes successful installation message
+	;  Displaes successful installation message
 	;==============================================
 	mov	cx,0095h	; ISucMes length number
 	lea	dx,ISucMes
@@ -492,10 +496,12 @@ Install:
 	;==============================================
 	;	Terminate but stay resident
 	;==============================================
-	lea     dx,Granica-MK	; DX = bytes in resident section
-	mov	cl,4		; Calculates resident blok size
-	shr	dx,cl		;	in paragrafs
-	inc	dx		;  1 paragraf = 16 bytes
+X1 EQU ((Granica-1-MK) mod 16)		; delitsja ili ne delitsja?
+#IF X1
+	lea     dx,((Granica-1-MK)/16)+1	; DX = paragraphs of TSR block
+#ELSE
+	lea	dx,((Granica-1-MK)/16)		; DX = paragraphs of TSR block
+#ENDIF
 	mov	ax,3100h	; Terminate but Stay Resident
 	int	21h		;   by DOS 31h function
 
@@ -503,27 +509,27 @@ Install:
 ; Converts Binary to Deximary of version expration
 ;==================================================
 Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
-	lea	si,IErrMes+24	; Address for Dex output
-	mov	[MMK],si
-	add	si,2
+	lea	bx,IErrMes+24	; Address for Dex output
+	mov	[MMK],bx
+	add	bx,2
 	mov	cx,000Ah	; Delitel'
    C20:	cmp	ax,000Ah	; Znachenie < 10 ??
 	jb	C30		;   Yes, exit
 	xor	dx,dx		; ochistit' chast' chastnogo
 	div	cx		; Divide to 10
 	or	dl,'0'		; Converts Dex to ASCII
-	mov	[si],dl		; Zapisat' ASCII
-	dec	si
-	cmp	si,[MMK]
+	mov	[bx],dl		; Zapisat' ASCII
+	dec	bx
+	cmp	bx,[MMK]
 	jne	C20
-	dec	si		; propyskaet tochky
+	dec	bx		; propyskaet tochky
 	jmp	short	C20
    C30: or	al,'0'		; Zapisat' poslednee chastnoe
-	mov	[si],al
+	mov	[bx],al
 	ret
 
 @Disp:
-	cmp	byte[MMK+3],True
+	cmp	byte [MMK+3],True
 	jne	D1E
 	mov	ah,40h
 	mov	bx,01
@@ -547,7 +553,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.21 freeware installed successful.',0D,0A
+	DB	'TrLit version 2.30 freeware installed successful.',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key.',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998.',0D,0A
 
