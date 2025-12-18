@@ -14,11 +14,10 @@ MK	EQU	0A4h	; DTA & formated par. reverce location within PSP block
 
 scan	DB	?	; Scancode. DO NOT change, insted of [à] and [ð] keys
 sngl	DB	?	; like var sngl: Boolean; in Pascal
-c_lock	DB	?	; [Caps Lock] status in Convert1
 
-;;k	DB	?	; [MK]
-;;kk	DB	?	; [MK+1]
-;;ks	DB	?	; [MK+2]
+;;c_lock	DB	?	; [100h-MK+2] => [Caps Lock] status in Convert1
+;;k		DB	?	; [100h-MK]
+;;kk		DB	?	; [100h-MK+1]
 
 UpCase:
 	cmp	al,'a'
@@ -31,23 +30,24 @@ UpCase:
 ;====================================================================
 Convert2:
 	call	ReadKey
-	mov	[100h-MK+2],al	; ks:=ReadKey
-	call	UpCase		; AL:=UpCase(ks)
+	mov	ah,al		; AH:=ReadKey
+	call	UpCase		; AL:=UpCase(ReadKey)
 	xor	cl,cl		; esli 0 =>> priznak NOT sngl
 	mov	[sngl-MK],cl	; sngl:=True
+	mov	bl,al
+	mov	al,[100h-MK]
 
-	cmp	al,'H'
+	cmp	bl,'H'
 	je	K1E
-	cmp	al,'A'
+	cmp	bl,'A'
 	je	K2E
-	cmp	al,'O'
+	cmp	bl,'O'
 	je	K3E
-	cmp	al,'U'
+	cmp	bl,'U'
 	je	K4E
 	jmp	K5E
 
-   K1E:	mov	al,[100h-MK]
-	cmp	al,'s'
+   K1E:	cmp	al,'s'
 IF E	mov	cl,'è'
 	cmp	al,'S'
 IF E	mov	cl,'˜'
@@ -61,8 +61,7 @@ IF E	mov	cl,'ç'
 IF E	mov	cl,'—'
 	jmp	short	K0E
 
-   K2E:	mov	al,[100h-MK]
-	cmp	al,'j'
+   K2E:	cmp	al,'j'
 IF E	mov	cl,'ï'
 	cmp	al,'J'
 IF E	mov	cl,'Ÿ'
@@ -72,8 +71,7 @@ IF E	mov	cl,'ï'
 IF E	mov	cl,'Ÿ'
 	jmp	short	K0E
 
-   K3E:	mov	al,[100h-MK]
-	cmp	al,'y'
+   K3E:	cmp	al,'y'
 IF E	mov	cl,'ñ'
 	cmp	al,'Y'
 IF E	mov	cl,'ð'
@@ -85,8 +83,7 @@ IF E	mov	cl,'ð'
 IF E	mov	[scan-MK],0
 	jmp	short	K0E
 
-   K4E:	mov	al,[100h-MK]
-	cmp	al,'y'
+   K4E:	cmp	al,'y'
 IF E	mov	cl,'î'
 	cmp	al,'Y'
 IF E	mov	cl,'ž'
@@ -98,9 +95,8 @@ IF E	mov	cl,'ž'
    K0E: cmp	cl,0
 	jne	OutKey
 
-   K5E: mov     [sngl-MK],False
-	mov	al,[100h-MK+2]
-	mov	[100h-MK],al	; k:=ks
+   K5E: mov	[sngl-MK],False
+	mov	[100h-MK],ah	; k:=ReadKey
 	mov	cl,[100h-MK+1]	; OutKey(kk)
 
 OutKey:				; CL must contanes ASCII befor
@@ -123,8 +119,8 @@ DKeys	DB	'SJZCY'					; 5 double keys
 
 Convert1:
 	mov	al,[100h-MK]	; AL:=k
-	lea	bx,DKeys+5-MK	; na 1 bol'she tak-kak DEC BX v nachale
 	call	UpCase
+	lea	bx,DKeys+5-MK	; na 1 bol'she tak-kak DEC BX v nachale
    F1E:	dec	bx
 	cmp	al,[bx]		; poisk v DKeys
 	jne	F2E
@@ -177,7 +173,7 @@ IF E	mov	al,'š'
 	cmp	al,80h
 	jb	C3E
 
-	cmp	[c_lock-MK],True	; Vse chto ne 0 =>> False ;))
+	cmp	byte [100h-MK+2],True	; Vse chto ne 0 =>> False ;))
 	je	C3E
 	cmp	al,0AFh		; tochka razriva
 	ja	CCE
@@ -246,7 +242,7 @@ NewInt09:
 	test	al,10h		; proverjaet statys [Scroll Lock] klavishi
 	jz	@en1
 	and	al,40h		; proverjaet statys [Caps Lock] klavishi
-	mov	[c_lock-MK],al
+	mov	[100h-MK+2],al
 	
 	cmp	[sngl-MK],True
 	je	@then
@@ -275,7 +271,7 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00DCh	; Installed version
+	mov	ax,00DDh	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -551,7 +547,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.20 freeware installed successful.',0D,0A
+	DB	'TrLit version 2.21 freeware installed successful.',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key.',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998.',0D,0A
 
