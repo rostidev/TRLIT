@@ -301,6 +301,7 @@ NewInt16:
 	jne	@one
 	mov	ax,00C7h	; Installed version
 	mov	dx,1234h	; Installation presents condition
+	mov	cx,cs		; Code segment location (v1.99.1)
 	jmp	@ext16
   @one: cmp     cx,1            ; Old INT 09h vector function
 	jne	@two
@@ -323,7 +324,7 @@ NewInt16:
 ;==============================================================
 Init:
 	xor	bh,bh		; like MOV BH,0 but it's faster ;))
-	mov	bl,[80h]
+	mov	bl,[0080h]
 	cmp	bl,0
 IF E	jmp	Detect
 	mov	bl,81h		; parameters string begining offset
@@ -361,7 +362,7 @@ IF E	jmp	@PrmUQ
 	cmp	al,20h
 IF NE	ret
 	inc	bl
-	cmp	bl,[80h]
+	cmp	bl,[0080h]
 IF E	ret
 	jmp	@Scan
 
@@ -369,10 +370,9 @@ IF E	ret
 	inc	bl
 	call	@Scan
 	cmp	al,0Dh
-IF NE	mov	al,0
+IF NE	xor	al,al		; like MOV AL,0 but faster
 	ret
 
-TempMes	DB	'This feture will be provided in 2.00+ versions.',0A,0D,07
 @PrmU:
 	jmp	@PrmUQ
 
@@ -389,20 +389,11 @@ IF E	jmp	@AErr
 ;===========================================
 ;		Help screen
 ;===========================================
-Help:
-	DB	'Useing of TrLit driver is very homely:',0A,0D
-	DB	'TRLIT[.COM] [/?|H|Q|U|UQ]',0A,0D
-	DB	'þ /?   This help screen',0A,0D
-	DB	'þ /H   This help screen',0A,0D
-	DB	'þ /Q   Quiet executing',0A,0D
-	DB	'þ /U   Uninstall the driver',0A,0D
-	DB	'þ /UQ  Quiet uninstall',0A,0D
-	DB	'Upper and low case of chars are identical.',0A,0D
 @Help:
 	call	@Betah
 	cmp	al,0
 IF E	jmp	@AErr
-	mov	cx,00F3h
+	mov	cx,00F7h
 	lea	dx,Help
 	call	@Disp
         mov     al,03           ; ERRORLEVEL=03
@@ -411,7 +402,6 @@ IF E	jmp	@AErr
 ;==========================================
 ;	  Wrong arguments message
 ;==========================================
-AErr	DB	'Wrong argument(s), program terminated.',0A,0D,07
 @AErr:
 	mov	cx,29h
 	lea	dx,AErr
@@ -422,11 +412,11 @@ AErr	DB	'Wrong argument(s), program terminated.',0A,0D,07
 Detect:
 	mov	ax,'Tr'
 	mov	bx,'Lt'
-	mov	cx,0
-	int	16h
-	cmp	dx,1234h
-	jne	Install
-	jmp	IError
+	xor	cx,cx		; like MOV CX,0 but faster
+	int	16h		; 
+	cmp	dx,1234h	; TrLit installed?
+	jne	Install		; No, let's do it
+	jmp	IError		; Yes, installation error
 
 Install:
 	;===============================================
@@ -451,7 +441,14 @@ Install:
 	mov     ax,2516h	; Request function 25h
 	int     21h		; Set vector with address of NewHandler
 
-	call	ISuccess	; Installetion success message
+	call	ISuccess	; Installation success message
+
+	;==============================================
+	;	Free environment location of memory
+	;==============================================
+	mov	es,[002Ch]	; Env. segment from the PSP
+	mov	ah,49h		; Free memory function
+	int	21h		; is working ;))
 
 	;==============================================
 	;	Terminate but stay resident
@@ -463,19 +460,9 @@ Install:
 	mov	ax,3100h	; Terminate but Stay Resident
 	int	21h		;   by DOS 31h function
 
-;============================================
-; Data that's not needed for resident module
-;============================================
-ISucMes:
-	DB	'TrLit version 1.99 freeware installed successful',0D,0A
-	DB	'For switch between languages use [Scroll Lock] key',0A,0D
-	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
-
-IErrMes	DB	'Resident TrLit version 0.00 detected, installation canceled.',0D,0A,07
-PDVer	DW	?
 
 ISuccess:			; Displaes successfull installetion message
-	mov	cx,0092h	; ISucMes length number
+	mov	cx,0094h	; ISucMes length number
 	lea	dx,ISucMes
 	call	@Disp
 	ret
@@ -526,4 +513,24 @@ Terminate:
 	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
 	int	21h
 ;=======================================
+;     Date useing by init module
 ;=======================================
+Help:
+	DB	'Useing of TrLit driver is very homely:',0A,0D
+	DB	'TRLIT[.COM] [/?|H|Q|U|UQ]',0A,0D
+	DB	'þ /?   This help screen',0A,0D
+	DB	'þ /H   This help screen',0A,0D
+	DB	'þ /Q   Quiet executing',0A,0D
+	DB	'þ /U   Uninstall the driver *',0A,0D
+	DB	'þ /UQ  Quiet uninstall *',0A,0D
+	DB	'Upper and low case of chars are identical.',0A,0D
+
+ISucMes:
+	DB	'TrLit version 1.99.1 freeware installed successful',0D,0A
+	DB	'For switch between languages use [Scroll Lock] key',0A,0D
+	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
+
+IErrMes	DB	'Resident TrLit version 0.00 detected, installation canceled.',0D,0A,07
+PDVer	DW	?
+AErr	DB	'Wrong argument(s), program terminated.',0A,0D,07
+TempMes	DB	'This feture will be provided in 2.00+ versions.',0A,0D,07
