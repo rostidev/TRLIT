@@ -3,7 +3,7 @@
 ; This program is errorfree for compiling by A86 v4.02 assembler |
 ;=================================================================
 
-	jmp	Init		; Jump over data and resident code
+MK:	jmp	Init	; Jump over data and resident code
 
 ; Data must be in code segment so it won't be thrown away with Install code.
 
@@ -13,12 +13,13 @@ False	EQU	0FFh	; 11111111b
 scan	DB	?	; Scancode. DO NOT change, insted of [à] and [ð] keys
 sngl	DB	?	; like var sngl: Boolean; in Pascal
 c_lock	DB	?	; CL_Shift result
-k	DB	?
-kk	DB	?
-ks	DB	?
+
+;;k	DB	?	; [MK]
+;;kk	DB	?	; [MK+1]
+;;ks	DB	?	; [MK+2]
 
 ;=================================================================
-;	   Old 09h/16h interrupt vectors seves here.
+;	   Old 09h/16h interrupt vectors saves here.
 ;=================================================================
 OldInt09	DD	?	; Address of original INT 09h
 OldInt16	DD	?	; Address of original INT 16h
@@ -116,9 +117,9 @@ OutKey:				; CL must contanes ASCII befor
 E2RTab	DB	' ¡æ¤¥ä£',0,'¨©ª«¬­®¯ëàáâã¢éå©§'	; lower case chars
 
 Convert1:
-	mov	al,k		; AL:=k
+	mov	al,[MK]		; AL:=k
 	call	Find		; Try to find double keys
-	mov	al,k		; vosstanavlivaet AL:=k
+	mov	al,[MK]		; vosstanavlivaet AL:=k
 
 	cmp     al,'a'		; Nizhnjaja granica
 	jb	C1E		; lower case
@@ -168,7 +169,7 @@ IF A	sub	al,50h
 IF B	add	al,50h
 
    C3E:	mov	cl,al
-	mov	kk,cl
+	mov	[MK+1],cl
 	cmp	sngl,True
 	jne	C4E
 	cmp	al,0
@@ -180,7 +181,7 @@ IF NE	jmp	OutKey		; if (sngl) and (al<>#0) then OutKey
 Convert2:
 	mov	sngl,True	; sngl:=True
 	call	ReadKey
-	mov	ks,al		; ks:=ReadKey
+	mov	[MK+2],al	; ks:=ReadKey
 	call	UpCase		; AL:=UpCase(ks)
 	xor	cl,cl		; like MOV CL,0 but it's faster
 
@@ -194,7 +195,7 @@ Convert2:
 	je	K4E
 	jmp	K5E
 
-   K1E:	mov	al,k
+   K1E:	mov	al,[MK]
 	cmp	al,'s'
 IF E	mov	cl,'è'
 	cmp	al,'S'
@@ -209,7 +210,7 @@ IF E	mov	cl,'ç'
 IF E	mov	cl,'—'
 	jmp	K0E
 
-   K2E:	mov	al,k
+   K2E:	mov	al,[MK]
 	cmp	al,'j'
 IF E	mov	cl,'ï'
 	cmp	al,'J'
@@ -220,7 +221,7 @@ IF E	mov	cl,'ï'
 IF E	mov	cl,'Ÿ'
 	jmp	K0E
 
-   K3E:	mov	al,k
+   K3E:	mov	al,[MK]
 	cmp	al,'y'
 IF E	mov	cl,'ñ'
 	cmp	al,'Y'
@@ -233,7 +234,7 @@ IF E	mov	cl,'ð'
 IF E	mov	scan,0
 	jmp	K0E
 
-   K4E:	mov	al,k
+   K4E:	mov	al,[MK]
 	cmp	al,'y'
 IF E	mov	cl,'î'
 	cmp	al,'Y'
@@ -247,18 +248,17 @@ IF E	mov	cl,'ž'
 IF NE	jmp	OutKey
 
    K5E: mov     sngl,False
-	mov	al,ks
-	mov	k,al		; k:=ks
-	mov	cl,kk
+	mov	al,[MK+2]
+	mov	[MK],al		; k:=ks
+	mov	cl,[MK+1]
 	jmp	OutKey		; OutKey(kk)
 
 ;=======================================================================
 NewInt09:
 	push	ds		; saves preinterrupt DATE segment
-	push	ax
-	push	bx
-	push	cx
-	push	dx
+	push	ax		;
+	push	bx		; DO NOT any other registeres within INT 09h
+	push	cx		;
 
 	pushf			; DO NOT popf this one
 	call	far cs:OldInt09	; Old INT 09h calling at first
@@ -275,7 +275,7 @@ NewInt09:
 	jne	@else
 
 	call	ReadKey		; Reads the key from the buffer
-	mov	k,al		; like k:=ReadKey
+	mov	[MK],al		; like k:=ReadKey
 	call	Convert1	; Converts them and wrote into the buffer
 	jmp	@ext09
 
@@ -283,8 +283,7 @@ NewInt09:
 	cmp	sngl,True
 IF NE	call	Convert1	; if not sngl then Convert1
 
-@ext09:	pop	dx
-	pop	cx
+@ext09:	pop	cx
 	pop	bx
 	pop	ax
 	pop	ds		; restores preinterrupt DATE segment
@@ -299,24 +298,21 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00C7h	; Installed version
+	mov	ax,00CAh	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
-	jmp	@ext16
+	iret
   @one: cmp     cx,1            ; Old INT 09h vector function
 	jne	@two
         mov     bx,cs:WORD PTR OldInt09
         mov     es,cs:WORD PTR OldInt09+2 ; ES:BX =>> Old INT 09h vector return
-	jmp	@ext16
+	iret
   @two: cmp	cx,2		; Old INT 16h vector function
-	jne	@thr
+	jne	@norm
 	mov	bx,cs:WORD PTR OldInt16
 	mov	es,cs:WORD PTR OldInt16+2 ; ES:BX =>> Old INT 16h vector return
-	jmp	@ext16
-  @thr: cmp	cx,3
-	jae	@norm		; last+1 function, not supported
-@ext16:	iret
- @norm:	jmp	far  cs:OldInt16
+	iret
+ @norm:	jmp	far	cs:OldInt16
 ;---------------------------------------------------------------------------
 
 ;==============================================================
@@ -330,6 +326,8 @@ IF E	jmp	Detect
 	mov	bl,81h		; parameters string begining offset
 
 	call	@Scan
+	cmp	al,0D
+IF E	jmp	Detect
    A1E:	cmp	al,'/'
 IF NE	jmp	@AErr
 	inc	bl
@@ -360,11 +358,11 @@ IF E	jmp	@PrmUQ
 	mov	al,[bx]
 	call	UpCase
 	cmp	al,20h
-IF NE	ret
+	jne	S1E
 	inc	bl
 	cmp	bl,[0080h]
-IF E	ret
-	jmp	@Scan
+IF NE	jmp	@Scan
+  S1E:	ret
 
 @Betah:
 	inc	bl
@@ -373,17 +371,73 @@ IF E	ret
 IF NE	xor	al,al		; like MOV AL,0 but faster
 	ret
 
-@PrmU:
-	jmp	@PrmUQ
-
 @PrmUQ:
 	call	@Betah
 	cmp	al,0
 IF E	jmp	@AErr
-	mov	cx,32h
-	lea	dx,TempMes
+	mov	al,False
+	mov	Disp,al
+	jmp	@PU1
+
+@PrmU:
+	call	@Betah
+	cmp	al,0
+IF E	jmp	@AErr
+
+  @PU1:	xor	cx,cx
+	call	TrAPI
+	push	cx		; Code segment of installed TSR TrLit
+	cmp	dx,1234h
+	jne	@UErr1
+
+	mov	ax,3509h
+	int	21h
+	mov	dx,es
+	cmp	cx,dx
+	jne	@UErr2
+	mov	ax,3516h
+	int	21h
+	mov	dx,es
+	cmp	cx,dx
+	jne	@UErr2
+
+	push	ds
+	mov	cx,01
+	call	TrAPI
+	mov	dx,bx
+	mov	ds,es
+	mov     ax,2509h	; Set INT 09h old vector
+	int     21h
+	mov	cx,02
+	call	TrAPI
+	mov	dx,bx
+	mov	ds,es
+	mov	ax,2516h	; Set INT 16h old vector
+	int	21h
+	pop	ds		; vosstanavlivaet samij gluchnij register :(
+
+	pop	es
+	mov	ah,49h
+	int	21h
+
+	mov     cx,0028h
+	lea     dx,USucc
+	call    @Disp
+	xor     al,al		; ERRORLEVEL=00 ( All right )
+	jmp     Terminate
+
+@UErr1:
+	mov	cx,0016h
+	lea	dx,UErr1
 	call	@Disp
-	mov	al,02
+	mov	al,02		; ERRORLEVEL=02 ( TrLit not detected )
+	jmp	Terminate
+
+@UErr2:
+	mov	cx,0031h
+	lea	dx,UErr2
+	call	@Disp
+	mov	al,03		; ERRORLEVE=03 ( INT 09h/16h hooked after me )
 	jmp	Terminate
 
 ;===========================================
@@ -393,30 +447,34 @@ IF E	jmp	@AErr
 	call	@Betah
 	cmp	al,0
 IF E	jmp	@AErr
-	mov	cx,00F7h
+	mov	cx,00F4h
 	lea	dx,Help
 	call	@Disp
-        mov     al,03           ; ERRORLEVEL=03
+        xor     al,al           ; ERRORLEVEL=00	( All right )
         jmp     Terminate       ; not installed help request
 
 ;==========================================
 ;	  Wrong arguments message
 ;==========================================
 @AErr:
-	mov	cx,29h
+	mov	cx,0026h
 	lea	dx,AErr
 	call	@Disp
-        mov     al,02           ; ERRORLEVEL=02
+        mov     al,04           ; ERRORLEVEL=04 ( Wrong argument(s) )
         jmp     Terminate       ; not istalled wrong arguments detected
 
 Detect:
-	mov	ax,'Tr'
-	mov	bx,'Lt'
 	xor	cx,cx		; like MOV CX,0 but faster
-	int	16h		; 
+	call	TrAPI
 	cmp	dx,1234h	; TrLit installed?
 	jne	Install		; No, let's do it
 	jmp	IError		; Yes, installation error
+
+TrAPI:
+	mov	ax,'Tr'
+	mov	bx,'Lt'
+	int	16h
+	ret
 
 Install:
 	;===============================================
@@ -462,7 +520,7 @@ Install:
 
 
 ISuccess:			; Displaes successfull installetion message
-	mov	cx,0094h	; ISucMes length number
+	mov	cx,0092h	; ISucMes length number
 	lea	dx,ISucMes
 	call	@Disp
 	ret
@@ -491,10 +549,6 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	mov	[si],al
 	ret
 
-;=====================================
-;	  Display mode flag
-;=====================================
-Disp	DB	?	; Boolean
 @Disp:
 	mov	ah,40h
 	mov	bx,01
@@ -504,33 +558,38 @@ IF E	int	21h
 
 IError:				; Displaes error message and terminates
 	call	Bin2Dex
-	mov	cx,63		; IErrMes length by dex number
+	mov	cx,003Fh	; IErrMes length
 	lea	dx,IErrMes
 	call	@Disp
-	mov	al,01		; alredy installed, terminating
+	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
+				;   alredy installed )
 
 Terminate:
 	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
 	int	21h
 ;=======================================
-;     Date useing by init module
+;    Date used by init module only
 ;=======================================
+PDVer	DW	?
+Disp    DB      ?       ; Boolean display mode flag
+
 Help:
-	DB	'Useing of TrLit driver is very homely:',0A,0D
-	DB	'TRLIT[.COM] [/?|H|Q|U|UQ]',0A,0D
-	DB	'þ /?   This help screen',0A,0D
-	DB	'þ /H   This help screen',0A,0D
-	DB	'þ /Q   Quiet executing',0A,0D
-	DB	'þ /U   Uninstall the driver *',0A,0D
-	DB	'þ /UQ  Quiet uninstall *',0A,0D
-	DB	'Upper and low case of chars are identical.',0A,0D
+	DB	'Using of TrLit driver is very homely:',0D,0A
+	DB	'TRLIT[.COM] [/<option>]',0D,0A
+	DB	'þ /?   This help screen',0D,0A
+	DB	'þ /H   This help screen',0D,0A
+	DB	'þ /Q   Quiet executing',0D,0A
+	DB	'þ /U   Uninstall the driver',0D,0A
+	DB	'þ /UQ  Quiet uninstall',0D,0A
+	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 1.99.1 freeware installed successful',0D,0A
-	DB	'For switch between languages use [Scroll Lock] key',0A,0D
+	DB	'TrLit version 2.02 freeware installed successful',0D,0A
+	DB	'For switch between languages use [Scroll Lock] key',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
 
 IErrMes	DB	'Resident TrLit version 0.00 detected, installation canceled.',0D,0A,07
-PDVer	DW	?
-AErr	DB	'Wrong argument(s), program terminated.',0A,0D,07
-TempMes	DB	'This feture will be provided in 2.00+ versions.',0A,0D,07
+AErr	DB	'Wrong argument, program terminated.',0D,0A,07
+UErr1	DB	'TrLit not detected.',0D,0A,07
+UErr2	DB	'INT 09h/16h hooked after me, cannot uninstall.',0D,0A,07
+USucc	DB	'TrLit has been uninstalled successful.',0D,0A
