@@ -47,7 +47,7 @@ Mode1:			; This rutine returns the value in AL register
 	int	16h
 	test	ax,10h	; proverjaet statys [Scroll Lock] klavishi
 	jz	@en1
-	mov	al,True
+	xor	al,al	; MOV AL,True =>> 0
 	jmp	@ex1
   @en1: mov	al,False
   @ex1: ret
@@ -125,6 +125,7 @@ Convert1:
 	jb	C1E		; lower case
 	cmp	al,'z'		; Verhnjaja granica
 	ja	C1E
+
 	cmp	al,'r'
 IF E	mov	scan,0		; scan:=0 if [r] pressed
 	sub	al,'a'		; 61h,62h... =>> 00,01,...
@@ -298,19 +299,17 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00CAh	; Installed version
+	mov	ax,00CBh	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
   @one: cmp     cx,1            ; Old INT 09h vector function
 	jne	@two
-        mov     bx,cs:WORD PTR OldInt09
-        mov     es,cs:WORD PTR OldInt09+2 ; ES:BX =>> Old INT 09h vector return
+	les	bx,cs:WORD PTR OldInt09	; ES:BX =>> Old INT 09h vector return
 	iret
   @two: cmp	cx,2		; Old INT 16h vector function
 	jne	@norm
-	mov	bx,cs:WORD PTR OldInt16
-	mov	es,cs:WORD PTR OldInt16+2 ; ES:BX =>> Old INT 16h vector return
+	les	bx,cs:WORD PTR OldInt16	; ES:BX =>> Old INT 16H vector return
 	iret
  @norm:	jmp	far	cs:OldInt16
 ;---------------------------------------------------------------------------
@@ -319,16 +318,11 @@ NewInt16:
 ; All data and code beyond this line will not been resident !!
 ;==============================================================
 Init:
-	xor	bh,bh		; like MOV BH,0 but it's faster ;))
-	mov	bl,[0080h]
-	cmp	bl,0
-IF E	jmp	Detect
-	mov	bl,81h		; parameters string begining offset
-
+	mov	bx,0081h	; parameters string begining offset
 	call	@Scan
 	cmp	al,0D
 IF E	jmp	Detect
-   A1E:	cmp	al,'/'
+	cmp	al,'/'
 IF NE	jmp	@AErr
 	inc	bl
 	call	@Scan
@@ -341,10 +335,7 @@ IF E	jmp	@Help
 	cmp	al,'Q'
 IF NE	jmp	@AErr
 	call	@Betah
-	cmp	al,0
-IF E	jmp	@AErr
-	mov	al,False
-	mov	Disp,al
+	mov	Disp,al		; vse chto ne 0 - False ;))
 	jmp	Detect
 
    A2E:	inc	bl
@@ -361,28 +352,25 @@ IF E	jmp	@PrmUQ
 	jne	S1E
 	inc	bl
 	cmp	bl,[0080h]
-IF NE	jmp	@Scan
+	jne	@Scan
   S1E:	ret
 
 @Betah:
 	inc	bl
 	call	@Scan
 	cmp	al,0Dh
-IF NE	xor	al,al		; like MOV AL,0 but faster
-	ret
+IF E	ret
+	pop	ax
+	pop	ax
+	jmp	@AErr
 
 @PrmUQ:
 	call	@Betah
-	cmp	al,0
-IF E	jmp	@AErr
-	mov	al,False
-	mov	Disp,al
+	mov	Disp,al		; vse chto ne 0 - False ;))
 	jmp	@PU1
 
 @PrmU:
 	call	@Betah
-	cmp	al,0
-IF E	jmp	@AErr
 
   @PU1:	xor	cx,cx
 	call	TrAPI
@@ -445,8 +433,6 @@ IF E	jmp	@AErr
 ;===========================================
 @Help:
 	call	@Betah
-	cmp	al,0
-IF E	jmp	@AErr
 	mov	cx,00F4h
 	lea	dx,Help
 	call	@Disp
@@ -504,10 +490,13 @@ Install:
 	;==============================================
 	;	Free environment location of memory
 	;==============================================
-	mov	es,[002Ch]	; Env. segment from the PSP
+	mov	ax,[002Ch]	; Env. segment from the PSP
+	cmp	ax,0		; proverka na vshivost' ;))
+	je	@Cont		; esli Env. net, to i osvobozhdat' nechego
+	mov	es,ax		;   no kazhetsja oni est' ;))
 	mov	ah,49h		; Free memory function
 	int	21h		; is working ;))
-
+@Cont:
 	;==============================================
 	;	Terminate but stay resident
 	;==============================================
@@ -517,7 +506,6 @@ Install:
 	inc	dx		;  1 paragraf = 16 bytes
 	mov	ax,3100h	; Terminate but Stay Resident
 	int	21h		;   by DOS 31h function
-
 
 ISuccess:			; Displaes successfull installetion message
 	mov	cx,0092h	; ISucMes length number
@@ -550,11 +538,12 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	ret
 
 @Disp:
+	cmp	Disp,True
+	jne	D1E
 	mov	ah,40h
 	mov	bx,01
-	cmp	Disp,True
-IF E	int	21h
-	ret
+	int	21h
+  D1E:	ret
 
 IError:				; Displaes error message and terminates
 	call	Bin2Dex
@@ -584,7 +573,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.02 freeware installed successful',0D,0A
+	DB	'TrLit version 2.03 freeware installed successful',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
 
