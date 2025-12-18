@@ -32,7 +32,6 @@ UpCase:
 	and	al,11011111b
   UpEx: ret
 
-
 Mode1:			; This rutine returns the value in AL register
 	mov	ah,11h
 	int	16h
@@ -48,9 +47,9 @@ Mode1:			; This rutine returns the value in AL register
 	test	ax,10h	; proverjaet statys [Scroll Lock] klavishi
 	jz	@en1
 	xor	al,al	; MOV AL,True =>> 0
-	jmp	@ex1
-  @en1: mov	al,False
-  @ex1: ret
+	ret
+  @en1:	mov	al,False
+	ret
 
 Mode2:			; This function returns the value into sngl variable
 	mov	ah,11h
@@ -69,21 +68,19 @@ Mode2:			; This function returns the value into sngl variable
 DKeys	DB	'SJZCY'		; 5 double keys
 ;-----------------------------------------------
 Find:				; Returns the value into sngl variable
-	push	cx
 	push	bx
-	lea	cx,DKeys
-	add	cx,4		; Pointer to 1st =>> Pointer to last
+	lea	bx,DKeys+5	; na 1 bol'she tak-kak DEC BX v nachale
 	call	UpCase
-   F1E:	mov	bx,cx		; Fucking Intel's rules :((
+   F1E:	dec	bx
 	cmp	al,[bx]		; poisk v DKeys
 	jne	F2E
 	mov	sngl,False
-	jmp	F3E
-   F2E:	cmp	cx,OFFSET DKeys
-	loopne	F1E
+	pop	bx		; ravnosil'no JMP F3E no tak na 1 clock bistree
+	ret			; i na 1 byte koroche
+   F2E:	cmp	bx,OFFSET DKeys
+	jne	F1E
 	mov	sngl,True
    F3E:	pop	bx
-	pop	cx
 	ret
 ;-----------------------------------------------
 
@@ -91,94 +88,16 @@ CL_Shift:		; This function returns the value into c_lock variable
 	push	ax
 	mov	ah,12h
 	int	16h
-	test	al,40h	; proverjaet [Caps Lock]
+	test	al,40h		; proverjaet [Caps Lock]
 	jz	@er3
 	mov	c_lock,True
-	jmp	@ex3
+	pop	ax		; esli sdelat' JMP @ex3 code bydet na 1 byte
+	ret			; bol'she i na 1 clock dol'she
   @er3: mov	c_lock,False
   @ex3: pop	ax
 	ret
 
-ReadKey:			; Read Key from the buffer
-	mov	ah,10h
-	int	16h
-	mov	scan,ah		; scancode seved in scan
-	ret			; AL contanes ASCII
-
-OutKey:				; CL must contanes ASCII befor
-	mov	ah,05h		; Insert Key into the buffer function
-	mov	ch,scan		; Key scan code
-	int	16h
-	ret
-
-;=================================================================
-;			Russian chars table
-;=================================================================
-E2RTab	DB	'†°Ê§•‰£',0,'®©™´¨≠ÆØÎ‡·‚„¢ÈÂ©ß'	; lower case chars
-
-Convert1:
-	mov	al,[MK]		; AL:=k
-	call	Find		; Try to find double keys
-	mov	al,[MK]		; vosstanavlivaet AL:=k
-
-	cmp     al,'a'		; Nizhnjaja granica
-	jb	C1E		; lower case
-	cmp	al,'z'		; Verhnjaja granica
-	ja	C1E
-
-	cmp	al,'r'
-IF E	mov	scan,0		; scan:=0 if [r] pressed
-	sub	al,'a'		; 61h,62h... =>> 00,01,...
-	call	C0E
-	jmp	C3E
-
-   C0E:	lea	bx,E2RTab
-	xlat
-	ret
-	
-   C1E: cmp	al,'A'		; Nizhnjaja granica
-	jb	C2E		; Upper case chars
-	cmp	al,'Z'		; Verhnjaja granica
-	ja	C2E
-	sub	al,'A'		; 61h,62h... =>> 00,01,...
-	call	C0E
-	cmp	al,'Ø'
-
-IF BE	sub	al,20h		; Upper case converting
-	cmp	al,'Ø'
-IF A	sub	al,50h		; ----||----
-	jmp	C3E
-
-   C2E:	cmp	al,'\'
-IF E	mov	al,'Ì'
-	cmp	al,''''
-IF E	mov	al,'Ï'
-	cmp	al,'`'
-IF E	mov	al,'Í'
-	cmp	al,'|'
-IF E	mov	al,'ù'
-	cmp	al,'_'
-IF E	mov	al,'ú'
-	cmp	al,'~'
-IF E	mov	al,'ö'
-
-	call	CL_Shift
-	cmp	c_lock,False
-	je	C3E
-	cmp	al,0AFh		; tochka razriva
-IF A	sub	al,50h
-IF B	add	al,50h
-
-   C3E:	mov	cl,al
-	mov	[MK+1],cl
-	cmp	sngl,True
-	jne	C4E
-	cmp	al,0
-IF NE	jmp	OutKey		; if (sngl) and (al<>#0) then OutKey
-   C4E:	ret
-
-
-;-------------------------------------------------------------------------
+;====================================================================
 Convert2:
 	mov	sngl,True	; sngl:=True
 	call	ReadKey
@@ -246,13 +165,98 @@ IF E	mov	cl,'Ó'
 IF E	mov	cl,'û'
 
    K0E: cmp	cl,0
-IF NE	jmp	OutKey
+	jne	OutKey
 
    K5E: mov     sngl,False
 	mov	al,[MK+2]
 	mov	[MK],al		; k:=ks
-	mov	cl,[MK+1]
-	jmp	OutKey		; OutKey(kk)
+	mov	cl,[MK+1]	; OutKey(kk)
+
+OutKey:				; CL must contanes ASCII befor
+	mov	ah,05h		; Insert Key into the buffer function
+	mov	ch,scan		; Key scan code
+	int	16h
+	ret
+
+ReadKey:			; Read Key from the buffer
+	mov	ah,10h
+	int	16h
+	mov	scan,ah		; scancode saves in scan
+	ret			; AL contanes ASCII
+
+;=================================================================
+;			Russian chars table
+;=================================================================
+E2RTab	DB	'†°Ê§•‰£',0,'®©™´¨≠ÆØÎ‡·‚„¢ÈÂ©ß'	; lower case chars
+
+Convert1:
+	mov	al,[MK]		; AL:=k
+	call	Find		; Try to find double keys
+	mov	al,[MK]		; vosstanavlivaet AL:=k
+
+	cmp     al,'a'		; Nizhnjaja granica
+	jb	C1E		; lower case
+	cmp	al,'z'		; Verhnjaja granica
+	ja	C1E
+
+	cmp	al,'r'
+IF E	mov	scan,0		; scan:=0 if [r] pressed
+	sub	al,'a'		; 61h,62h... =>> 00,01,...
+	call	C0E
+	jmp	C3E
+
+   C0E:	lea	bx,E2RTab
+	xlat
+	ret
+	
+   C1E: cmp	al,'A'		; Nizhnjaja granica
+	jb	C2E		; Upper case chars
+	cmp	al,'Z'		; Verhnjaja granica
+	ja	C2E
+	sub	al,'A'		; 80h,81h... =>> 00,01,...
+	call	C0E
+	cmp	al,'Ø'
+IF BE	sub	al,20h		; Upper case converting
+	cmp	al,'Ø'
+IF A	sub	al,50h		; ----||----
+	jmp	C3E
+
+   C2E:	cmp	al,'\'
+IF E	mov	al,'Ì'
+	cmp	al,''''
+IF E	mov	al,'Ï'
+	cmp	al,'`'
+IF E	mov	al,'Í'
+	cmp	al,'|'
+IF E	mov	al,'ù'
+	cmp	al,'_'
+IF E	mov	al,'ú'
+	cmp	al,'~'
+IF E	mov	al,'ö'
+	cmp	al,80h
+	jb	C3E
+
+	call	CL_Shift
+	cmp	c_lock,True
+	jne	C3E
+	cmp	al,0AFh		; tochka razriva
+IF A	sub	al,50h
+IF B	add	al,50h
+
+   C3E:	cmp	al,0
+	je	C4E
+	mov	cl,al
+	mov	[MK+1],cl
+	cmp	sngl,True
+	jne	C4E
+	call	OutKey		; if (sngl) and (al<>#0) then OutKey
+
+   C4E:				; INT 09h ends here !!
+	pop	cx
+	pop	bx
+	pop	ax
+	pop	ds
+	iret
 
 ;=======================================================================
 NewInt09:
@@ -271,24 +275,19 @@ NewInt09:
 
 	call	Mode1
 	cmp	al,True
-	jne	@ext09
+	jne	C4E		; To end of INT 09h
 	cmp	sngl,True
-	jne	@else
+	je	@then
 
-	call	ReadKey		; Reads the key from the buffer
+	call	Convert2
+	cmp	sngl,True
+	je	C4E		; To end of INT 09h
+	jmp	Convert1	; if not sngl then Convert1
+
+ @then:	call	ReadKey		; Reads the key from the buffer
 	mov	[MK],al		; like k:=ReadKey
-	call	Convert1	; Converts them and wrote into the buffer
-	jmp	@ext09
-
- @else:	call	Convert2
-	cmp	sngl,True
-IF NE	call	Convert1	; if not sngl then Convert1
-
-@ext09:	pop	cx
-	pop	bx
-	pop	ax
-	pop	ds		; restores preinterrupt DATE segment
-	iret
+	jmp	Convert1	; Converts them and wrote into the buffer
+				; INT 09h ends within Convert1 !!
 ;------------------------------------------------------------------------
 
 ;------------------------------------------------------------------------
@@ -299,7 +298,7 @@ NewInt16:
 	jne	@norm
 	cmp	cx,0		; Installation check function
 	jne	@one
-	mov	ax,00CBh	; Installed version
+	mov	ax,00CCh	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -335,7 +334,7 @@ IF E	jmp	@Help
 	cmp	al,'Q'
 IF NE	jmp	@AErr
 	call	@Betah
-	mov	Disp,al		; vse chto ne 0 - False ;))
+	mov	[MK+3],al	; vse chto ne 0 - False ;))
 	jmp	Detect
 
    A2E:	inc	bl
@@ -366,7 +365,7 @@ IF E	ret
 
 @PrmUQ:
 	call	@Betah
-	mov	Disp,al		; vse chto ne 0 - False ;))
+	mov	[MK+3],al	; vse chto ne 0 - False ;))
 	jmp	@PU1
 
 @PrmU:
@@ -517,11 +516,10 @@ ISuccess:			; Displaes successfull installetion message
 ; Converts Binary to Deximary of version expration
 ;==================================================
 Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
-	lea	si,IErrMes+26	; Address for Dex output
-	mov	PDVer,si
-	sub	PDVer,2
+	lea	si,IErrMes+24	; Address for Dex output
+	mov	[MK],si
+	add	si,2
 	mov	cx,000Ah	; Delitel'
-	jmp	C20
    C20:	cmp	ax,000Ah	; Znachenie < 10 ??
 	jb	C30		;   Yes, exit
 	xor	dx,dx		; ochistit' chast' chastnogo
@@ -529,7 +527,7 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	or	dl,'0'		; Converts Dex to ASCII
 	mov	[si],dl		; Zapisat' ASCII
 	dec	si
-	cmp	si,PDVer
+	cmp	si,[MK]
 	jne	C20
 	dec	si		; propyskaet tochky
 	jmp	C20
@@ -538,7 +536,7 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	ret
 
 @Disp:
-	cmp	Disp,True
+	cmp	byte[MK+3],True
 	jne	D1E
 	mov	ah,40h
 	mov	bx,01
@@ -552,15 +550,15 @@ IError:				; Displaes error message and terminates
 	call	@Disp
 	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
 				;   alredy installed )
-
 Terminate:
 	mov	ah,4Ch	; Terminates installation with ERRORLEVEL=AL
 	int	21h
+
 ;=======================================
 ;    Date used by init module only
 ;=======================================
-PDVer	DW	?
-Disp    DB      ?       ; Boolean display mode flag
+;;PDVer	DW	?	; [MK]
+;;Disp	DB	?	; [MK+3] =>> Boolean display mode flag
 
 Help:
 	DB	'Using of TrLit driver is very homely:',0D,0A
@@ -573,7 +571,7 @@ Help:
 	DB	'Upper and low case of the chars are identical.',0D,0A
 
 ISucMes:
-	DB	'TrLit version 2.03 freeware installed successful',0D,0A
+	DB	'TrLit version 2.04 freeware installed successful',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key',0D,0A
 	DB	'Copyright by Rostislav Krasny, Israel 1998',0D,0A
 
