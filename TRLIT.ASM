@@ -3,6 +3,8 @@
 ; This program is errorfree for compiling by A86 v4.02 assembler |
 ;=================================================================
 
+	.286		; Mozhet i sgoditsja kogda
+
 MMK:	jmp	Init	; Jump to initializing module
 
 ; Data must be in code segment so it won't be thrown away with Install code.
@@ -10,14 +12,12 @@ MMK:	jmp	Init	; Jump to initializing module
 
 True	EQU	0	; 00000000b
 False	EQU	0FFh	; 11111111b
-MK	EQU	0A4h	; DTA & formated par. reverce location within PSP block
+PMK	EQU	0A4h	; DTA & formated par. reverce location within PSP block
+MK	EQU	PMK+2
 
-scan	DB	?	; Scancode. DO NOT change, insted of [à] and [ð] keys
 sngl	DB	?	; like var sngl: Boolean; in Pascal
 
 ;;c_lock	DB	?	; [100h-MK+2] => [Caps Lock] status in Convert1
-;;k		DB	?	; [100h-MK]
-;;kk		DB	?	; [100h-MK+1]
 
 UpCase:
 	cmp	al,'a'
@@ -35,7 +35,7 @@ Convert2:
 	xor	cl,cl		; esli 0 =>> priznak NOT sngl
 	mov	[sngl-MK],cl	; sngl:=True
 	mov	bl,al
-	mov	al,[100h-MK]
+	mov	al,[k1-MK]
 
 	cmp	bl,'H'
 	je	K1E
@@ -83,7 +83,7 @@ IF E	mov	cl,'ñ'
 IF E	mov	cl,'ð'
 	cmp	cl,'ð'
 	jne	K0E
-	mov	[scan-MK],0
+	mov	byte [scan-MK],0
 	jmp	short	K0E
 
    K4E:	cmp	al,'y'
@@ -96,16 +96,18 @@ IF E	mov	cl,'î'
 	jne	K0E
 	mov	cl,'ž'
 
-   K0E: cmp	cl,0
-	jne	OutKey
+   K0E: or	cl,cl		; na 1 byte koroche chem CMP CL,0
+	jnz	OutKey
 
    K5E: mov	[sngl-MK],False
-	mov	[100h-MK],ah	; k:=ReadKey
-	mov	cl,[100h-MK+1]	; OutKey(kk)
+	mov	[k1-MK],ah	; k:=ReadKey
+	DB	0B1h
+kk	DB	?		; [kk-MK] =>> OutKey(kk)
 
 OutKey:				; CL must contanes ASCII befor
 	mov	ah,05h		; Insert Key into the buffer function
-	mov	ch,[scan-MK]	; Key scan code
+	DB	0B5h	; MOV CH,<scan>
+scan	DB	?	; Scancode. DO NOT change insted of [à]/[ð] keys
 	int	16h
 	ret
 
@@ -122,7 +124,8 @@ E2RTab	DB	' ¡æ¤¥ä£',0,'¨©ª«¬­®¯ëàáâã¢éå©§'	; lower case chars
 DKeys	DB	'SJCYZ'					; 5 double keys
 
 Convert1:
-	mov	al,[100h-MK]	; AL:=k
+	DB	0B0h
+k1	DB	?		; [k1-MK] =>> MOV AL,k1
 	call	UpCase
 	lea	bx,DKeys-MK
    F1E:	cmp	al,[bx]		; poisk v DKeys
@@ -133,7 +136,7 @@ Convert1:
 	cmp	bx,OFFSET DKeys+5-MK	; vishli za granicy ili net?
 	jne	F1E
 	mov	[sngl-MK],True
-   F3E:	mov	al,[100h-MK]	; vosstanavlivaet AL:=k
+   F3E:	mov	al,[k1-MK]	; vosstanavlivaet AL:=k
 
 	cmp     al,'a'		; Nizhnjaja granica
 	jb	C1E		; lower case
@@ -184,10 +187,10 @@ IF E	mov	al,'š'
 	add	al,0A0h		; logichno, isn't it? ;))
    CCE:	sub	al,050h
 
-   C3E:	cmp	al,0
-	je	C4E
+   C3E:	or	al,al		; like CMP AL,0 but by 1 byte smaller
+	jz	C4E
 	mov	cl,al
-	mov	[100h-MK+1],cl
+	mov	[kk-MK],cl
 	cmp	[sngl-MK],True
 	jne	C4E
 	call	OutKey		; if (sngl) and (al<>#0) then OutKey
@@ -201,13 +204,14 @@ IF E	mov	al,'š'
 
 ;=======================================================================
 NewInt09:
+	pushf			; DO NOT popf this one
+	DB	09Ah		;
+OldInt09	DD	?	; CALL FAR OldInt09 calling at first
+
 	push	ds		; saves preinterrupt DATE segment
 	push	ax		;
 	push	bx		; DO NOT use any other registers
 	push	cx		;	within INT 09h !!
-
-	pushf			; DO NOT popf this one
-	call	far cs:[OldInt09-MK]	; Old INT 09h calling at first
 
 	push	cs		;
 	pop	ds		; DATE segment := CODE segment
@@ -215,7 +219,9 @@ NewInt09:
 	mov	ah,11h
 	int	16h
 	jz	C4E		; proverjaet na nalichie simvola v byffere
-	cmp	al,0Dh		; propuskaet klavishu [Enter]
+	cmp	al,0Dh		; propyskaet klavishy [Enter]
+	je	@md1
+	cmp	al,09h		; propyskaet klavishy [Tab]
 	je	@md1
 
 	cmp	ah,51h		; Gluchnopoperechnie klavishi ;))
@@ -258,24 +264,19 @@ NewInt09:
 				;	end of INT 09h
 
  @then:	call	ReadKey		; Reads the key from the buffer
-	mov	[100h-MK],al	; like k:=ReadKey
+	mov	[k1-MK],al	; like k:=ReadKey
 	jmp	Convert1	; Converts them and wrote into the buffer
 				; INT 09h ends within Convert1 !!
 
-;=================================================================
-;	   Old 09h/16h interrupt vectors saves here.
-;=================================================================
-OldInt09	DD	?	; Address of original INT 09h
-OldInt16	DD	?	; Address of original INT 16h
-;=================================================================
-NewInt16:			; NOT fully comateable for versions befor 2.30
+;========================================================================
+NewInt16:		; NOT fully compateable with versions befor 2.30
 	cmp	ax,'Tr'
 	jne	@norm
 	cmp	bx,'Lt'
 	jne	@norm
-	cmp	cl,0		; Installation check function
-	jne	@one
-	mov	ax,00E6h	; Installed version
+	or	cl,cl		; Installation check function
+	jnz	@one
+	mov	ax,00E8h	; Installed version
 	mov	dx,1234h	; Installation presents condition
 	mov	cx,cs		; Code segment location (v1.99.1)
 	iret
@@ -287,7 +288,8 @@ NewInt16:			; NOT fully comateable for versions befor 2.30
 	jne	@norm
 	les	bx,cs:WORD PTR OldInt16-MK	; ES:BX =>> Old INT 16H vector
 	iret
- @norm:	jmp	far cs:[OldInt16-MK]
+ @norm:	DB	0EAh		;
+OldInt16	DD	?	; JMP FAR OldInt16
 ;==============================================================
 
 ;==============================================================
@@ -312,7 +314,6 @@ Granica:		; tochka razriva TSR i vsego ostal'nogo
 IF E	ret
 
 @AErr:
-	mov	cx,0026h
 	lea	dx,AErr
 	call	@Disp
 	mov	al,04		; ERRORLEVEL=04 ( Wrong argument(s) )
@@ -349,7 +350,6 @@ Init:
 ;===========================================
 @Help:
 	call	@Betah
-	mov	cx,00F4h
 	lea	dx,Help
 	call	@Disp
 	xor	al,al			; ERRORLEVEL=00	( All right )
@@ -401,7 +401,6 @@ Init:
 	mov	ah,49h
 	int	21h
 
-	mov     cx,0028h
 	lea     dx,USucc
 	call    @Disp
 	xor     al,al		; ERRORLEVEL=00 ( All right )
@@ -413,7 +412,6 @@ Detect:
 	cmp	dx,1234h	; TrLit installed?
 	jne	Install		; No, let's do it
 	call	Bin2Dex		; Yes, installation error
-	mov	cx,003Fh	; IErrMes length
 	lea	dx,IErrMes
 	call	@Disp
 	mov	al,01		; ERRORLEVEL=01 ( Some TrLit version
@@ -423,14 +421,12 @@ Terminate:
 	int	21h
 
 @UErr1:
-	mov	cx,0016h
 	lea	dx,UErr1
 	call	@Disp
 	mov	al,02		; ERRORLEVEL=02 ( TrLit not detected )
 	jmp	short	Terminate
 
 @UErr2:
-	mov	cx,0031h
 	lea	dx,UErr2
 	call	@Disp
 	mov	al,03		; ERRORLEVE=03 ( INT 09h/16h hooked after me )
@@ -446,7 +442,6 @@ Install:
 	;==============================================
 	;  Displaes successful installation message
 	;==============================================
-	mov	cx,0095h	; ISucMes length number
 	lea	dx,ISucMes
 	call	@Disp
 
@@ -454,12 +449,11 @@ Install:
 	;	Moves TSR module begining from cs:005Ch
 	; DO NOT use any input/output functions after this!!
 	;====================================================
-	mov	bx,0100h
-   M1E:	mov	ax,[bx]
-	mov	[bx-MK],ax
-	inc	bx
-	cmp	bx,Granica	; DO NOT -MK here !!!
-	jb	M1E
+	lea	cx,Granica-103h	; TSR length
+	mov	si,102h		; Nachal'nij address otkyda
+	mov	di,5Ch		; Nachal'nij address kyda
+	cld
+    rep	movsb
 
 	;===============================================
 	;		INT 09h hooking
@@ -487,8 +481,8 @@ Install:
 	;	Free environment location of memory
 	;==============================================
 	mov	ax,[002Ch]	; Env. segment from the PSP
-	cmp	ax,0		; proverka na vshivost' ;))
-	je	@Cont		; esli Env. net, to i osvobozhdat' nechego
+	or	ax,ax		; proverka na vshivost' ;))
+	jz	@Cont		; esli Env. net, to i osvobozhdat' nechego
 	mov	es,ax		;   no kazhetsja oni est' ;))
 	mov	ah,49h		; Free memory function
 	int	21h		; is working ;))
@@ -511,7 +505,8 @@ X1 EQU ((Granica-1-MK) mod 16)		; delitsja ili ne delitsja?
 Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 	lea	bx,IErrMes+24	; Address for Dex output
 	mov	[MMK],bx
-	add	bx,2
+	inc	bx
+	inc	bx		; Tak na 1 byte koroche ;))
 	mov	cx,000Ah	; Delitel'
    C20:	cmp	ax,000Ah	; Znachenie < 10 ??
 	jb	C30		;   Yes, exit
@@ -531,8 +526,7 @@ Bin2Dex:			; AX dolzhen soderzhat' delimoe pered vhodom
 @Disp:
 	cmp	byte [MMK+3],True
 	jne	D1E
-	mov	ah,40h
-	mov	bx,01
+	mov	ah,9
 	int	21h
   D1E:	ret
 
@@ -550,15 +544,15 @@ Help:
 	DB	'þ /Q   Quiet executing',0D,0A
 	DB	'þ /U   Uninstall the driver',0D,0A
 	DB	'þ /UQ  Quiet uninstall',0D,0A
-	DB	'Upper and low case of the chars are identical.',0D,0A
+	DB	'Upper and low case of the chars are identical.',0D,0A,'$'
 
 ISucMes:
-	DB	'TrLit version 2.30 freeware installed successful.',0D,0A
+	DB	'TrLit version 2.32 freeware installed successful.',0D,0A
 	DB	'For switch between languages use [Scroll Lock] key.',0D,0A
-	DB	'Copyright by Rostislav Krasny, Israel 1998.',0D,0A
+	DB	'Copyright by Rostislav Krasny, Israel 1998.',0D,0A,'$'
 
-IErrMes	DB	'Resident TrLit version 0.00 detected, installation canceled.',0D,0A,07
-AErr	DB	'Wrong argument, program terminated.',0D,0A,07
-UErr1	DB	'TrLit not detected.',0D,0A,07
-UErr2	DB	'INT 09h/16h hooked after me, cannot uninstall.',0D,0A,07
-USucc	DB	'TrLit has been uninstalled successful.',0D,0A
+IErrMes	DB	'Resident TrLit version 0.00 detected, installation canceled.',0D,0A,07,'$'
+AErr	DB	'Wrong argument, program terminated.',0D,0A,07,'$'
+UErr1	DB	'TrLit not detected.',0D,0A,07,'$'
+UErr2	DB	'INT 09h/16h hooked after me, cannot uninstall.',0D,0A,07,'$'
+USucc	DB	'TrLit has been uninstalled successful.',0D,0A,'$'
